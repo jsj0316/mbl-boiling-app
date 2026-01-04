@@ -1,0 +1,794 @@
+
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>MBL 가열 곡선 분석기 - 끓는점(Plateau) 탐지</title>
+
+  <style>
+    :root{
+      --bg0:#07151a;
+      --bg1:#0b2228;
+      --card: rgba(255,255,255,0.06);
+      --stroke: rgba(255,255,255,0.14);
+      --text: rgba(255,255,255,0.92);
+      --muted: rgba(255,255,255,0.70);
+      --accent:#33d6c8;
+      --accent2:#7bdcff;
+      --danger:#ff6b6b;
+      --warn:#ffd166;
+      --ok:#42f58d;
+      --shadow: 0 18px 40px rgba(0,0,0,0.35);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", Arial, sans-serif;
+    }
+
+    body{
+      margin:0;
+      font-family:var(--sans);
+      color:var(--text);
+      background:
+        radial-gradient(1200px 800px at 20% 10%, rgba(51,214,200,0.18), transparent 55%),
+        radial-gradient(900px 600px at 80% 30%, rgba(123,220,255,0.14), transparent 55%),
+        linear-gradient(160deg, var(--bg0), var(--bg1));
+      min-height:100vh;
+      display:flex;
+      align-items:stretch;
+      justify-content:center;
+    }
+
+    /* subtle lab grid */
+    body:before{
+      content:"";
+      position:fixed;
+      inset:0;
+      background:
+        linear-gradient(to right, rgba(255,255,255,0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255,255,255,0.04) 1px, transparent 1px);
+      background-size: 34px 34px;
+      pointer-events:none;
+      mask-image: radial-gradient(circle at 20% 10%, black 0%, rgba(0,0,0,0.55) 45%, transparent 75%);
+      opacity:0.55;
+    }
+
+    .wrap{
+      width:min(1180px, 96vw);
+      margin: 28px auto;
+      display:grid;
+      grid-template-columns: 420px 1fr;
+      gap:18px;
+    }
+
+    header{
+      grid-column:1 / -1;
+      display:flex;
+      align-items:flex-end;
+      justify-content:space-between;
+      gap:14px;
+      padding: 4px 4px 10px 4px;
+    }
+
+    .title{
+      display:flex;
+      flex-direction:column;
+      gap:6px;
+    }
+    .title h1{
+      margin:0;
+      font-size: 22px;
+      letter-spacing: -0.2px;
+    }
+    .title p{
+      margin:0;
+      color:var(--muted);
+      font-size: 13px;
+      line-height:1.35;
+    }
+
+    .badge{
+      display:flex;
+      gap:10px;
+      align-items:center;
+      padding:10px 12px;
+      background:linear-gradient(135deg, rgba(51,214,200,0.16), rgba(123,220,255,0.10));
+      border:1px solid rgba(255,255,255,0.14);
+      border-radius:14px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(10px);
+      font-size:13px;
+      color:var(--muted);
+    }
+    .dot{
+      width:10px;height:10px;border-radius:50%;
+      background: var(--accent);
+      box-shadow: 0 0 0 4px rgba(51,214,200,0.12);
+    }
+
+    .card{
+      background: var(--card);
+      border:1px solid var(--stroke);
+      border-radius:18px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(10px);
+      overflow:hidden;
+    }
+
+    .card .hd{
+      padding:14px 16px;
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      background: linear-gradient(180deg, rgba(255,255,255,0.06), transparent);
+      border-bottom:1px solid rgba(255,255,255,0.08);
+    }
+
+    .card .hd h2{
+      margin:0;
+      font-size: 14px;
+      letter-spacing: 0.1px;
+      color: rgba(255,255,255,0.92);
+    }
+
+    .card .bd{
+      padding:14px 16px 16px 16px;
+    }
+
+    textarea{
+      width:100%;
+      min-height: 260px;
+      resize:vertical;
+      border-radius:14px;
+      border:1px solid rgba(255,255,255,0.14);
+      background: rgba(0,0,0,0.28);
+      color: rgba(255,255,255,0.92);
+      padding: 12px 12px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height:1.4;
+      outline:none;
+    }
+    textarea:focus{
+      border-color: rgba(51,214,200,0.65);
+      box-shadow: 0 0 0 4px rgba(51,214,200,0.10);
+    }
+
+    .row{
+      display:flex;
+      gap:12px;
+      flex-wrap:wrap;
+      margin-top:12px;
+    }
+    .ctrl{
+      flex: 1 1 120px;
+      background: rgba(255,255,255,0.05);
+      border:1px solid rgba(255,255,255,0.10);
+      padding:10px 10px;
+      border-radius:14px;
+    }
+    .ctrl label{
+      display:block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom:6px;
+    }
+    .ctrl input{
+      width:100%;
+      border-radius:10px;
+      border:1px solid rgba(255,255,255,0.14);
+      background: rgba(0,0,0,0.25);
+      color: rgba(255,255,255,0.92);
+      padding:8px 8px;
+      outline:none;
+      font-size:13px;
+    }
+    .ctrl input:focus{
+      border-color: rgba(123,220,255,0.65);
+      box-shadow: 0 0 0 4px rgba(123,220,255,0.10);
+    }
+
+    .btns{
+      display:flex;
+      gap:10px;
+      margin-top:12px;
+      flex-wrap:wrap;
+    }
+    button{
+      border:1px solid rgba(255,255,255,0.14);
+      background: rgba(255,255,255,0.06);
+      color: rgba(255,255,255,0.92);
+      padding: 10px 12px;
+      border-radius: 14px;
+      cursor:pointer;
+      font-weight:600;
+      font-size: 13px;
+      transition: transform .05s ease, background .15s ease, border-color .15s ease;
+    }
+    button:hover{
+      background: rgba(255,255,255,0.10);
+      border-color: rgba(51,214,200,0.35);
+    }
+    button:active{ transform: translateY(1px); }
+    .primary{
+      background: linear-gradient(135deg, rgba(51,214,200,0.25), rgba(123,220,255,0.16));
+      border-color: rgba(51,214,200,0.40);
+    }
+    .danger{
+      border-color: rgba(255,107,107,0.40);
+    }
+
+    .status{
+      margin-top: 12px;
+      padding: 12px 12px;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(0,0,0,0.22);
+      line-height:1.45;
+      font-size: 13px;
+      color: rgba(255,255,255,0.90);
+    }
+    .status .small{
+      display:block;
+      color: var(--muted);
+      font-size: 12px;
+      margin-top:6px;
+    }
+    .status .warn{ color: var(--warn); font-weight:800; }
+    .status .good{ color: var(--ok); font-weight:900; }
+    .status .bad { color: var(--danger); font-weight:900; }
+
+    .hint{
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.35;
+      margin-top:10px;
+    }
+
+    .plotWrap{
+      padding: 14px 16px 18px 16px;
+      height: 460px;
+    }
+    canvas{
+      width:100% !important;
+      height: 100% !important;
+    }
+
+    .topAlert{
+      grid-column:1 / -1;
+      margin-top:-4px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      border:1px solid rgba(255,255,255,0.12);
+      background: rgba(0,0,0,0.20);
+      color: rgba(255,255,255,0.88);
+      display:none;
+    }
+    .topAlert b{ color: rgba(255,255,255,0.94); }
+
+    @media (max-width: 980px){
+      .wrap{ grid-template-columns: 1fr; }
+      .plotWrap{ height: 380px; }
+    }
+
+    code.k{
+      font-family: var(--mono);
+      font-size: 12px;
+      background: rgba(255,255,255,0.08);
+      padding: 2px 6px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.10);
+    }
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <header>
+      <div class="title">
+        <h1>MBL 가열 곡선 분석기 <span style="opacity:.8;font-weight:600">· 끓는점(plateau) 자동 탐지</span></h1>
+        <p>시간-온도 데이터를 붙여넣으면 그래프가 그려지고, 기울기 분석으로 “온도가 일정한 구간”을 찾아 끓는점을 추정합니다.</p>
+      </div>
+      <div class="badge" title="실시간 분석">
+        <span class="dot"></span>
+        <span><b style="color:rgba(255,255,255,0.92)">LIVE</b> · paste → analyze</span>
+      </div>
+    </header>
+
+    <div id="chartAlert" class="topAlert"></div>
+
+    <!-- Left: input & controls -->
+    <section class="card">
+      <div class="hd">
+        <h2>① 데이터 입력</h2>
+        <span style="font-size:12px;color:var(--muted)">예: 0, 23.1</span>
+      </div>
+      <div class="bd">
+        <textarea id="dataBox" spellcheck="false" placeholder="여기에 MBL에서 복사한 데이터를 붙여넣으세요.
+예시(쉼표/탭/공백 모두 가능):
+시간(초), 온도(℃)
+0, 23.1
+5, 24.0
+10, 25.2
+..."></textarea>
+
+        <div class="row">
+          <div class="ctrl">
+            <label>기울기 임계값 |ΔT/Δt| (℃/s)</label>
+            <input id="slopeTh" type="number" step="0.01" value="0.20" min="0" />
+          </div>
+          <div class="ctrl">
+            <label>최소 지속 시간 (s)</label>
+            <input id="minDur" type="number" step="1" value="30" min="1" />
+          </div>
+          <div class="ctrl">
+            <label>평활화(이동평균) 창 (points)</label>
+            <input id="smoothWin" type="number" step="1" value="5" min="1" />
+          </div>
+        </div>
+
+        <div class="btns">
+          <button class="primary" id="analyzeBtn">분석/그래프 업데이트</button>
+          <button id="loadSampleBtn">샘플 데이터 넣기</button>
+          <button class="danger" id="clearBtn">초기화</button>
+        </div>
+
+        <div class="status" id="resultBox">
+          <b>결과:</b> 데이터를 입력하면 끓는점을 추정해 보여줍니다.
+          <span class="small">규칙: <code class="k">|기울기| &lt; 임계값</code>이 <code class="k">최소 지속 시간</code> 이상 유지되는 구간 → plateau(끓는 구간)</span>
+        </div>
+
+        <div class="hint">
+          <b>팁</b> · 값이 흔들리면 <b>평활화 창</b>을 늘려보세요(예: 7~11).  
+          측정 간격이 불규칙해도 괜찮습니다(시간 차이 <code class="k">Δt</code>를 사용).
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: chart -->
+    <section class="card">
+      <div class="hd">
+        <h2>② 가열 곡선 그래프</h2>
+        <span style="font-size:12px;color:var(--muted)">Chart.js</span>
+      </div>
+      <div class="plotWrap">
+        <canvas id="chart"></canvas>
+      </div>
+    </section>
+  </div>
+
+<script>
+/* =========================================================
+   0) Chart.js 로더: CDN → 실패 시 로컬 폴백
+   - CDN이 막힌 학교망에서도 화면이 '까맣게 멈추지' 않게
+   - 로컬 폴백을 쓰려면 같은 폴더에 chart.umd.min.js를 두면 됨
+========================================================= */
+function loadScript(src){
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = () => resolve(src);
+    s.onerror = () => reject(new Error("로드 실패: " + src));
+    document.head.appendChild(s);
+  });
+}
+
+async function ensureChartJs(){
+  if (window.Chart) return { ok:true, from:"이미 로드됨" };
+
+  const alertBox = document.getElementById('chartAlert');
+  const show = (html) => { alertBox.style.display='block'; alertBox.innerHTML = html; };
+
+  // 1) CDN 시도
+  try{
+    const src = "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js";
+    await loadScript(src);
+    if(window.Chart) return { ok:true, from:"CDN" };
+  }catch(e){
+    // ignore and try local
+  }
+
+  // 2) 로컬 폴백
+  try{
+    const local = "./chart.umd.min.js";
+    await loadScript(local);
+    if(window.Chart){
+      show(`✅ <b>오프라인 모드</b>로 Chart.js를 로드했습니다. (로컬 <code class="k">${local}</code>)`);
+      return { ok:true, from:"LOCAL" };
+    }
+  }catch(e){
+    show(`
+      <b style="color:var(--warn)">⚠️ Chart.js 로딩 실패</b><br/>
+      그래프를 그리려면 Chart.js가 필요합니다.<br/>
+      ① 인터넷이 되는 환경이면 다시 시도하거나<br/>
+      ② 오프라인이라면 이 HTML 파일과 같은 폴더에 <code class="k">chart.umd.min.js</code>를 넣어주세요.
+    `);
+    return { ok:false, from:"NONE" };
+  }
+
+  return { ok:false, from:"NONE" };
+}
+
+/* =========================================================
+   1) 데이터 파싱/분석 유틸
+========================================================= */
+
+// 입력 라인에서 숫자만 최대 3개까지 뽑아 (번호,시간,온도) 혹은 (시간,온도) 대응
+function extractNumbers(line){
+  // 단위/기호 제거 후 숫자 토큰 추출
+  const cleaned = line
+    .replace(/[℃°CFK]/gi, '')
+    .replace(/시간|온도|time|temp/gi, '')
+    .trim();
+
+  // 숫자(정수/소수/음수) 추출
+  const nums = cleaned.match(/-?\d+(\.\d+)?/g);
+  if(!nums) return [];
+  return nums.slice(0,3).map(Number).filter(n => Number.isFinite(n));
+}
+
+function parseTimeTemp(text){
+  const lines = text.split(/\r?\n/).map(l=>l.trim()).filter(l=>l.length>0);
+  const data = [];
+
+  for(const line of lines){
+    // 헤더/설명 줄 무시
+    if(/시간|온도|time|temp/i.test(line) && !/-?\d/.test(line)) continue;
+
+    const nums = extractNumbers(line);
+    if(nums.length < 2) continue;
+
+    // 케이스1) (시간, 온도)
+    // 케이스2) (번호, 시간, 온도) => 마지막 두 개를 시간/온도로 사용
+    let t, T;
+    if(nums.length === 2){
+      [t, T] = nums;
+    }else{
+      // 3개 이상이면 뒤의 2개를 (시간,온도)로 가정
+      t = nums[nums.length-2];
+      T = nums[nums.length-1];
+    }
+
+    if(Number.isFinite(t) && Number.isFinite(T)){
+      data.push({t, T});
+    }
+  }
+
+  // 시간순 정렬 및 동일/역전 시간 제거
+  data.sort((a,b)=>a.t-b.t);
+  const filtered=[];
+  for(const p of data){
+    if(filtered.length===0 || p.t>filtered[filtered.length-1].t){
+      filtered.push(p);
+    }
+  }
+  return filtered;
+}
+
+function movingAverage(values, window){
+  const w = Math.max(1, Math.floor(window));
+  const out = new Array(values.length).fill(null);
+  let sum=0;
+  const q=[];
+  for(let i=0;i<values.length;i++){
+    sum += values[i];
+    q.push(values[i]);
+    if(q.length>w) sum -= q.shift();
+    out[i] = sum / q.length;
+  }
+  return out;
+}
+
+function computeSlopes(ts, temps){
+  const slopes = new Array(ts.length).fill(0);
+  slopes[0]=0;
+  for(let i=1;i<ts.length;i++){
+    const dt = ts[i]-ts[i-1];
+    const dT = temps[i]-temps[i-1];
+    slopes[i] = (dt!==0) ? (dT/dt) : 0;
+  }
+  return slopes;
+}
+
+/**
+ * Plateau 탐지:
+ * - 온도 이동평균 평활화
+ * - 기울기 |dT/dt| < threshold 인 연속 구간 탐색
+ * - 지속시간 >= minDuration
+ * - "길고 + 더 평평한" 구간을 점수로 선정
+ */
+function detectPlateau(data, slopeThreshold=0.2, minDuration=30, smoothWindow=5){
+  if(data.length < 3) return {ok:false, reason:"데이터가 너무 적습니다(최소 3점 이상)."};
+
+  const ts = data.map(p=>p.t);
+  const tempsRaw = data.map(p=>p.T);
+  const temps = movingAverage(tempsRaw, smoothWindow);
+
+  const slopes0 = computeSlopes(ts, temps);
+  const slopes = movingAverage(slopes0, Math.max(1, Math.floor(smoothWindow)));
+
+  const isFlat = slopes.map(s => Math.abs(s) < slopeThreshold);
+
+  let best=null;
+  let start=null;
+
+  function finalize(s,e){
+    if(s===null) return;
+    const duration = ts[e]-ts[s];
+    if(duration < minDuration) return;
+
+    // 구간 평균 온도
+    let sumT=0, n=0;
+    let sumAbsSlope=0;
+    for(let i=s;i<=e;i++){
+      sumT += temps[i]; n++;
+      sumAbsSlope += Math.abs(slopes[i]);
+    }
+    const avgTemp = sumT/n;
+    const meanAbsSlope = sumAbsSlope/n;
+
+    // 점수: 길이(초) 크게 + 기울기 작게
+    const score = duration - (meanAbsSlope * 12);
+
+    const seg = {start:s, end:e, duration, avgTemp, meanAbsSlope, score};
+    if(!best || seg.score > best.score) best = seg;
+  }
+
+  for(let i=1;i<isFlat.length;i++){
+    if(isFlat[i] && start===null){
+      start = i-1;
+    }
+    if(!isFlat[i] && start!==null){
+      finalize(start, i-1);
+      start=null;
+    }
+  }
+  if(start!==null) finalize(start, isFlat.length-1);
+
+  if(!best){
+    return {
+      ok:false,
+      reason:`조건(|기울기|<${slopeThreshold} ℃/s, ${minDuration}s 이상)을 만족하는 plateau 구간을 찾지 못했습니다. 임계값/지속시간/평활화를 조절해보세요.`,
+      temps, slopes
+    };
+  }
+
+  const bp = Math.round(best.avgTemp * 10) / 10;
+  return { ok:true, bp, segment:best, temps, slopes };
+}
+
+/* =========================================================
+   2) 앱 시작 (Chart.js 준비 후)
+========================================================= */
+
+let chart = null;
+
+function makeChart(){
+  const ctx = document.getElementById('chart');
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: [],
+      datasets: [
+        {
+          label: '온도(℃)',
+          data: [],
+          borderColor: 'rgba(51,214,200,0.95)',
+          backgroundColor: 'rgba(51,214,200,0.12)',
+          pointRadius: 2,
+          pointHoverRadius: 4,
+          borderWidth: 2,
+          fill: true,
+          tension: 0.25
+        },
+        {
+          label: 'plateau 구간(평활 온도)',
+          data: [],
+          borderColor: 'rgba(255, 209, 102, 0.95)',
+          pointRadius: 0,
+          borderWidth: 3,
+          fill: false,
+          tension: 0.25
+        }
+      ]
+    },
+    options: {
+      responsive:true,
+      maintainAspectRatio:false,
+      interaction:{mode:'index', intersect:false},
+      plugins:{
+        legend:{ labels:{ color:'rgba(255,255,255,0.78)' } },
+        tooltip:{
+          callbacks:{
+            label:(c)=> `${c.dataset.label}: ${Number(c.parsed.y).toFixed(2)}`
+          }
+        }
+      },
+      scales:{
+        x:{
+          title:{display:true, text:'시간 (s)', color:'rgba(255,255,255,0.78)'},
+          ticks:{color:'rgba(255,255,255,0.65)'},
+          grid:{color:'rgba(255,255,255,0.06)'}
+        },
+        y:{
+          title:{display:true, text:'온도 (℃)', color:'rgba(255,255,255,0.78)'},
+          ticks:{color:'rgba(255,255,255,0.65)'},
+          grid:{color:'rgba(255,255,255,0.06)'}
+        }
+      }
+    }
+  });
+}
+
+function updateChart(data, analysis){
+  if(!chart) return;
+
+  const labels = data.map(p=>p.t);
+  const temps = data.map(p=>p.T);
+
+  chart.data.labels = labels;
+  chart.data.datasets[0].data = temps;
+
+  const plateauArr = new Array(data.length).fill(null);
+  if(analysis?.ok){
+    const {start, end} = analysis.segment;
+    for(let i=start;i<=end;i++){
+      plateauArr[i] = analysis.temps[i];
+    }
+  }
+  chart.data.datasets[1].data = plateauArr;
+  chart.update();
+}
+
+function setResult(html){
+  document.getElementById('resultBox').innerHTML = html;
+}
+
+function analyzeAndRender(){
+  const data = parseTimeTemp(document.getElementById('dataBox').value);
+
+  if(data.length < 2){
+    setResult(`<b>결과:</b> <span class="warn">유효한 데이터가 부족합니다.</span>
+      <span class="small">형식 예: <code class="k">0, 23.1</code> 또는 <code class="k">1, 0, 23.1</code> (번호,시간,온도)</span>`);
+    updateChart([], null);
+    return;
+  }
+
+  const th = Number(document.getElementById('slopeTh').value);
+  const dur = Number(document.getElementById('minDur').value);
+  const win = Number(document.getElementById('smoothWin').value);
+
+  const analysis = detectPlateau(data, th, dur, win);
+  updateChart(data, analysis);
+
+  if(analysis.ok){
+    const seg = analysis.segment;
+    const t0 = data[seg.start].t;
+    const t1 = data[seg.end].t;
+    const bp = analysis.bp;
+
+    setResult(`
+      <b>결과:</b> <span class="good">이 액체의 끓는점은 <b>${bp}℃</b> 입니다.</span><br/>
+      <span class="small">
+        탐지 구간: ${t0}s ~ ${t1}s (지속 ${seg.duration.toFixed(1)}s),
+        구간 평균 |기울기| ≈ ${seg.meanAbsSlope.toFixed(3)} ℃/s<br/>
+        규칙: |ΔT/Δt| &lt; ${th} ℃/s 를 ${dur}s 이상 만족하는 가장 “안정적인” 구간 선택
+      </span>
+    `);
+  } else {
+    setResult(`
+      <b>결과:</b> <span class="warn">끓는점 구간을 확정하기 어려워요.</span><br/>
+      <span class="small">${analysis.reason}</span>
+      <span class="small">팁: 임계값을 조금 키우거나(예: 0.25), 최소 지속 시간을 줄이거나(예: 20s), 평활화 창을 늘려보세요(예: 7~11).</span>
+    `);
+  }
+}
+
+// 디바운스
+let timer=null;
+function analyzeDebounced(){
+  clearTimeout(timer);
+  timer=setTimeout(analyzeAndRender, 250);
+}
+
+function wireUI(){
+  const dataBox = document.getElementById('dataBox');
+  const slopeTh = document.getElementById('slopeTh');
+  const minDur = document.getElementById('minDur');
+  const smoothWin = document.getElementById('smoothWin');
+
+  document.getElementById('analyzeBtn').addEventListener('click', analyzeAndRender);
+  dataBox.addEventListener('input', analyzeDebounced);
+  [slopeTh, minDur, smoothWin].forEach(el => el.addEventListener('input', analyzeDebounced));
+
+  document.getElementById('clearBtn').addEventListener('click', () => {
+    dataBox.value='';
+    analyzeAndRender();
+  });
+
+  document.getElementById('loadSampleBtn').addEventListener('click', () => {
+    dataBox.value = `시간(초), 온도(℃)
+0, 23.0
+5, 24.2
+10, 25.7
+15, 27.3
+20, 29.1
+25, 31.0
+30, 33.0
+35, 35.2
+40, 37.4
+45, 39.7
+50, 42.0
+55, 44.5
+60, 47.2
+65, 50.0
+70, 53.0
+75, 56.2
+80, 59.5
+85, 62.8
+90, 66.0
+95, 69.1
+100, 72.0
+105, 74.6
+110, 76.9
+115, 78.8
+120, 80.3
+125, 81.2
+130, 81.6
+135, 81.8
+140, 81.9
+145, 82.0
+150, 82.0
+155, 82.1
+160, 82.0
+165, 82.0
+170, 82.0
+175, 82.0
+180, 82.0
+185, 82.1
+190, 82.0
+195, 82.0
+200, 82.0
+205, 82.0
+210, 82.0
+215, 82.1
+220, 82.0
+225, 82.0
+230, 82.0
+235, 82.1
+240, 82.0
+245, 82.0
+250, 82.0
+255, 82.2
+260, 82.4
+265, 82.7
+270, 83.4
+275, 84.4
+280, 85.7
+285, 87.0
+290, 88.1
+295, 89.0
+300, 90.0`;
+    analyzeAndRender();
+  });
+}
+
+async function startApp(){
+  wireUI();
+
+  const res = await ensureChartJs();
+  if(!res.ok){
+    // Chart 없이도 앱이 죽지 않도록 안내만 하고 종료
+    setResult(`<b>결과:</b> <span class="bad">Chart.js가 없어 그래프를 표시할 수 없습니다.</span>
+      <span class="small">상단 안내대로 Chart.js를 로드하면 즉시 정상 동작합니다.</span>`);
+    return;
+  }
+
+  makeChart();
+  analyzeAndRender();
+}
+
+document.addEventListener('DOMContentLoaded', startApp);
+</script>
+
+</body>
+</html>
